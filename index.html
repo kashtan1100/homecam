@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Домашний пульт (облако)</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#111;color:#eee;font-family:system-ui,sans-serif}
+  header{padding:12px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;border-bottom:1px solid #262626}
+  header b{font-size:18px}
+  select,input,button,textarea{font-size:14px;border-radius:8px;border:1px solid #444;background:#111;color:#eee;padding:8px}
+  button{background:#2a2a2a;border:0;cursor:pointer}
+  button:hover{background:#3a3a3a}
+  button.green{background:#1d6b2c}
+  button.red{background:#b00}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap;padding:10px 16px}
+  .tab{padding:8px 12px;border-radius:8px;background:#1c1c1c;cursor:pointer}
+  .tab.active{background:#2a3b55}
+  .panel{display:none;padding:12px 16px}
+  .panel.active{display:block}
+  .wrap{background:#000;border-radius:10px;overflow:hidden;max-width:640px}
+  .wrap img{width:100%;display:block}
+  .bar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+  #msg{color:#9ad;font-size:14px;min-height:18px;padding:0 16px}
+  .sms{max-width:70%;margin:6px 0;padding:8px 11px;border-radius:12px;font-size:14px}
+  .sms.in{background:#262626}.sms.out{background:#1d3b5a;margin-left:auto}
+  .sms .w{font-size:11px;color:#9ab}.sms .t{font-size:11px;color:#888;margin-top:3px}
+  #galgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
+  #galgrid img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:8px;cursor:pointer}
+  .app-row{display:flex;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid #222}
+  .app-row .n{flex:1;min-width:0}.app-row small{color:#888;display:block;font-size:12px}
+  a.btn{color:#fff;text-decoration:none;background:#2a2a2a;padding:8px 12px;border-radius:8px}
+</style>
+</head>
+<body>
+<header>
+  <b>☁ Домашний пульт</b>
+  <label>Телефон: <select id="dev"></select></label>
+  <button id="refreshdev">↻</button>
+  <span style="flex:1"></span>
+  <a class="btn" href="/logout">Выход</a>
+</header>
+<div class="tabs">
+  <div class="tab active" data-t="cam">📷 Камера</div>
+  <div class="tab" data-t="gal">🖼️ Галерея</div>
+  <div class="tab" data-t="sms">✉️ СМС</div>
+  <div class="tab" data-t="scr">🖥️ Экран</div>
+  <div class="tab" data-t="apps">📱 Приложения</div>
+</div>
+<div id="msg"></div>
+
+<!-- Камера -->
+<section class="panel active" id="p-cam">
+  <div class="wrap"><img id="camimg" alt=""></div>
+  <div class="bar">
+    <button id="cam-photo">📸 Фото</button>
+    <button id="cam-switch">🔄 Сменить</button>
+    <button id="cam-on">Вкл/Выкл</button>
+    <button id="cam-restart">♻</button>
+  </div>
+  <div style="color:#888;font-size:13px">Картинка обновляется снимками (через интернет, без домашнего ПК).</div>
+</section>
+
+<!-- Галерея -->
+<section class="panel" id="p-gal">
+  <div class="bar"><button id="gal-load">Показать фото</button><button id="gal-more" style="display:none">Показать ещё</button></div>
+  <div id="galgrid"></div>
+</section>
+
+<!-- СМС -->
+<section class="panel" id="p-sms">
+  <div class="bar"><button id="sms-load">↻ Обновить</button><input id="sms-search" placeholder="поиск по номеру"></div>
+  <div id="smslist" style="max-height:50vh;overflow:auto"></div>
+  <div class="bar"><input id="sms-to" placeholder="номер +99890…" style="width:160px">
+    <input id="sms-text" placeholder="текст" style="flex:1;min-width:160px">
+    <button id="sms-send" class="green">Отправить</button></div>
+</section>
+
+<!-- Экран -->
+<section class="panel" id="p-scr">
+  <div class="bar">
+    <button id="scr-start" class="green">▶ Показать экран</button>
+    <button id="scr-stop">⏹ Стоп</button>
+    <button id="scr-back">◀</button><button id="scr-home">⬤</button>
+    <button id="scr-recent">▢</button><button id="scr-power">🔒</button>
+  </div>
+  <div class="bar"><input id="scr-text" placeholder="текст для ввода" style="flex:1"><button id="scr-type">⌨ Ввести</button></div>
+  <div class="wrap" id="scrwrap" style="display:none;max-width:360px"><img id="scrimg" alt="" style="cursor:crosshair"></div>
+  <div style="color:#888;font-size:13px">Клик — нажатие, зажать-провести — свайп. При первом запуске телефон один раз спросит разрешение на запись экрана.</div>
+</section>
+
+<!-- Приложения -->
+<section class="panel" id="p-apps">
+  <div class="bar"><button id="apps-load">↻ Список</button><input id="apps-search" placeholder="поиск"></div>
+  <div id="appslist"></div>
+</section>
+
+<script>
+const $ = id => document.getElementById(id);
+const msg = t => $('msg').textContent = t || '';
+const esc = s => (s||'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const stamp = () => new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
+let devId = '';
+const api = path => '/dev/' + encodeURIComponent(devId) + path;
+function save(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);}
+
+// ---- устройства ----
+async function loadDevices(){
+  try{
+    const d = await (await fetch('/devices',{cache:'no-store'})).json();
+    const sel = $('dev'); const prev = devId;
+    sel.innerHTML = (d.phones||[]).map(p=>`<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('') || '<option value="">нет телефонов онлайн</option>';
+    if([...sel.options].some(o=>o.value===prev)) sel.value=prev;
+    devId = sel.value;
+  }catch(e){ msg('Сервер недоступен'); }
+}
+$('dev').onchange = e => { devId = e.target.value; };
+$('refreshdev').onclick = loadDevices;
+
+// ---- вкладки ----
+let active='cam', camStop=null, scrStop=null;
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
+  active=t.dataset.t;
+  document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('active',x===t));
+  document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id==='p-'+active));
+  if(active==='cam') startCam(); else stopCam();
+  if(active!=='scr' && scrStop){scrStop();scrStop=null;}
+});
+
+// ---- снимки-поток ----
+function snap(imgEl,path,interval){
+  let stop=false,loading=false;
+  (function tick(){
+    if(stop)return; if(loading){setTimeout(tick,interval);return;}
+    loading=true; const t=new Image();
+    t.onload=()=>{imgEl.src=t.src;loading=false;setTimeout(tick,interval);};
+    t.onerror=()=>{loading=false;setTimeout(tick,interval*3);};
+    t.src=api(path)+(path.includes('?')?'&':'?')+'_='+Date.now();
+  })();
+  return ()=>{stop=true;};
+}
+
+// ---- Камера ----
+function startCam(){ if(camStop)return; if(!devId){msg('Нет телефона');return;} camStop=snap($('camimg'),'/frame',700); }
+function stopCam(){ if(camStop){camStop();camStop=null;} }
+$('cam-photo').onclick=async()=>{ msg('Снимок…'); const r=await fetch(api('/photo')); if(!r.ok){msg('Камера выключена');return;} save(await r.blob(),'photo-'+stamp()+'.jpg'); msg('Фото сохранено'); };
+$('cam-switch').onclick=()=>fetch(api('/switch'));
+let camOn=true; $('cam-on').onclick=()=>{camOn=!camOn;fetch(api(camOn?'/on':'/off'));};
+$('cam-restart').onclick=()=>fetch(api('/restart'));
+
+// ---- Галерея ----
+let galOffset=0,galTotal=0;
+async function loadGal(reset){
+  if(!devId)return;
+  if(reset){galOffset=0;$('galgrid').innerHTML='';}
+  msg('Загрузка…');
+  const d=await (await fetch(api('/gallery/list?limit=5&offset='+galOffset))).json();
+  if(d.error){msg('Ошибка: '+d.error);return;} msg('');
+  galTotal=d.total||0;
+  for(const ph of (d.photos||[])){
+    const im=document.createElement('img'); im.loading='lazy';
+    im.src=api('/gallery/thumb?id='+ph.id);
+    im.onclick=async()=>{const r=await fetch(api('/gallery/photo?id='+ph.id));save(await r.blob(),(ph.name||('photo-'+ph.id))+'.jpg');};
+    $('galgrid').appendChild(im);
+  }
+  galOffset+=(d.photos||[]).length;
+  $('gal-more').style.display = galOffset<galTotal ? 'inline-block':'none';
+}
+$('gal-load').onclick=()=>loadGal(true);
+$('gal-more').onclick=()=>loadGal(false);
+
+// ---- СМС ----
+async function loadSms(){
+  if(!devId)return; const q=$('sms-search').value.trim();
+  const d=await (await fetch(api('/sms/list?limit=60'+(q?'&with='+encodeURIComponent(q):'')))).json();
+  if(d.error==='no_permission'){$('smslist').innerHTML='<div style="color:#e0a030">Разрешите СМС в приложении на телефоне.</div>';return;}
+  $('smslist').innerHTML=(d.messages||[]).map(m=>`<div class="sms ${m.incoming?'in':'out'}"><div class="w">${m.incoming?'📥 '+esc(m.address):'📤 '+esc(m.address)}</div><div>${esc(m.body)}</div><div class="t">${new Date(m.date).toLocaleString('ru-RU')}</div></div>`).join('')||'<div style="color:#888">Пусто</div>';
+}
+$('sms-load').onclick=loadSms; $('sms-search').oninput=loadSms;
+$('sms-send').onclick=async()=>{
+  const to=$('sms-to').value.trim(), text=$('sms-text').value;
+  if(!to||!text.trim()){msg('Введите номер и текст');return;}
+  const r=await (await fetch(api('/sms/send?to='+encodeURIComponent(to)+'&text='+encodeURIComponent(text)))).json();
+  msg(r.ok?'✅ Отправлено':'Ошибка: '+(r.error||'')); if(r.ok){$('sms-text').value='';setTimeout(loadSms,1500);}
+};
+
+// ---- Экран ----
+$('scr-start').onclick=async()=>{
+  if(!devId)return; msg('Запрос показа… подтвердите на телефоне');
+  await fetch(api('/screen/start'));
+  $('scrwrap').style.display='block';
+  if(scrStop)scrStop();
+  setTimeout(()=>{ scrStop=snap($('scrimg'),'/screen/shot',800); },1200);
+};
+$('scr-stop').onclick=()=>{ if(scrStop){scrStop();scrStop=null;} fetch(api('/screen/stop')); $('scrwrap').style.display='none'; };
+const key=k=>()=>fetch(api('/screen/key?key='+k));
+$('scr-back').onclick=key('back');$('scr-home').onclick=key('home');$('scr-recent').onclick=key('recent');$('scr-power').onclick=key('power');
+$('scr-type').onclick=()=>{const t=$('scr-text').value;if(t){fetch(api('/screen/text?text='+encodeURIComponent(t)));$('scr-text').value='';}};
+function scrCoords(ev){const i=$('scrimg');const r=i.getBoundingClientRect();return{x:Math.round((ev.clientX-r.left)*i.naturalWidth/r.width),y:Math.round((ev.clientY-r.top)*i.naturalHeight/r.height)};}
+let down=null;
+$('scrimg').addEventListener('mousedown',e=>{down={...scrCoords(e),t:Date.now()};e.preventDefault();});
+window.addEventListener('mouseup',e=>{
+  if(!down)return; const up=scrCoords(e); const dist=Math.hypot(up.x-down.x,up.y-down.y);
+  if(dist<12) fetch(api('/screen/tap?x='+down.x+'&y='+down.y));
+  else fetch(api('/screen/swipe?x1='+down.x+'&y1='+down.y+'&x2='+up.x+'&y2='+up.y+'&ms='+Math.min(600,Math.max(80,Date.now()-down.t))));
+  down=null;
+});
+
+// ---- Приложения ----
+let allApps=[];
+async function loadApps(){
+  if(!devId)return; msg('Список приложений…');
+  const d=await (await fetch(api('/apps/list'))).json(); msg('');
+  allApps=d.apps||[]; renderApps();
+}
+function renderApps(){
+  const q=$('apps-search').value.trim().toLowerCase();
+  const list=allApps.filter(a=>!q||a.name.toLowerCase().includes(q)||a.package.toLowerCase().includes(q));
+  $('appslist').innerHTML=list.map(a=>`<div class="app-row"><div class="n"><b>${esc(a.name)}</b><small>${esc(a.package)}</small></div><button data-l="${esc(a.package)}">▶</button><button class="red" data-u="${esc(a.package)}" data-n="${esc(a.name)}">🗑</button></div>`).join('')||'<div style="color:#888">Пусто</div>';
+  $('appslist').querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{fetch(api('/apps/launch?pkg='+encodeURIComponent(b.dataset.l)));msg('Запуск…');});
+  $('appslist').querySelectorAll('[data-u]').forEach(b=>b.onclick=()=>{if(confirm('Удалить «'+b.dataset.n+'»? Подтвердите на телефоне.'))fetch(api('/apps/uninstall?pkg='+encodeURIComponent(b.dataset.u)));});
+}
+$('apps-load').onclick=loadApps; $('apps-search').oninput=renderApps;
+
+// старт
+loadDevices().then(()=>startCam());
+setInterval(loadDevices,10000);
+</script>
+</body>
+</html>
